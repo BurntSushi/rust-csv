@@ -933,7 +933,8 @@ impl<W: io::Write> Writer<W> {
     ///
     /// This is similar to `write_record` except that it specifically requires
     /// a `ByteRecord`. This permits the writer to possibly write the record
-    /// more quickly than the more generic `write_record`.
+    /// more quickly than the more generic `write_record`. If fields were
+    /// already written with `write_field`, the byte record completes that row.
     ///
     /// This may be called with an empty record, which will cause a record
     /// terminator to be written. If no fields had been written, then a single
@@ -958,7 +959,7 @@ impl<W: io::Write> Writer<W> {
     /// ```
     #[inline(never)]
     pub fn write_byte_record(&mut self, record: &ByteRecord) -> Result<()> {
-        if record.as_slice().is_empty() {
+        if self.state.fields_written > 0 || record.as_slice().is_empty() {
             return self.write_record(record);
         }
         // The idea here is to find a fast path for shuffling our record into
@@ -1292,6 +1293,15 @@ mod tests {
         wtr.write_byte_record(&ByteRecord::from(vec![""])).unwrap();
 
         assert_eq!(wtr_as_string(wtr), "\"\"\n\"\"\n");
+    }
+
+    #[test]
+    fn byte_record_after_field() {
+        let mut wtr = Writer::from_writer(vec![]);
+        wtr.write_record(["a", "b", "c"]).unwrap();
+        wtr.write_field("x").unwrap();
+        wtr.write_byte_record(&ByteRecord::from(vec!["y,z", "w"])).unwrap();
+        assert_eq!(wtr_as_string(wtr), "a,b,c\nx,\"y,z\",w\n");
     }
 
     #[test]
