@@ -14,11 +14,12 @@ For **reading** CSV:
 2. [With Serde](#reading-with-serde)
 3. [Setting a different delimiter](#reading-setting-a-different-delimiter)
 4. [Without headers](#reading-without-headers)
+5. [Reporting record positions](#reading-reporting-record-positions)
 
 For **writing** CSV:
 
-5. [Basic](#writing-basic)
-6. [With Serde](#writing-with-serde)
+6. [Basic](#writing-basic)
+7. [With Serde](#writing-with-serde)
 
 Please
 [submit a pull request](https://github.com/BurntSushi/rust-csv/pulls)
@@ -187,6 +188,57 @@ $ git clone git://github.com/BurntSushi/rust-csv
 $ cd rust-csv
 $ cargo run --example cookbook-read-no-headers < examples/data/smallpop-no-headers.csv
 ```
+
+# Reading: reporting record positions
+
+Use [`StringRecord::position`](../struct.StringRecord.html#method.position)
+to identify records in a CSV diagnostic. A record can span several physical
+lines when a field has a quoted newline. The record index includes the header
+at index zero with the default reader configuration.
+
+```no_run
+# //cookbook-read-positions.rs
+use std::{error::Error, io, process};
+
+fn example() -> Result<(), Box<dyn Error>> {
+    let mut reader = csv::Reader::from_reader(io::stdin());
+    for result in reader.records() {
+        let record = result?;
+        let position = record.position().expect("a record position");
+        println!(
+            "{}: record {}, reader line {}, byte {}",
+            &record[0],
+            position.record(),
+            position.line(),
+            position.byte(),
+        );
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(err) = example() {
+        eprintln!("error running example: {}", err);
+        process::exit(1);
+    }
+}
+```
+
+Download the [sample CSV with a quoted newline](https://spreadsheettoapp.ai/examples/csv-notes-multiline.csv)
+and save it as `csv-notes-multiline.csv`. Run the example from the repository:
+
+```ignore
+$ cargo run --example cookbook-read-positions < csv-notes-multiline.csv
+ML-101: record 1, reader line 1, byte 29
+ML-102: record 2, reader line 2, byte 60
+ML-103: record 3, reader line 4, byte 135
+```
+
+The quoted field in `ML-102` spans two physical lines. With this CRLF input,
+the recorded byte position can point to the LF of the preceding record
+terminator. The reader line is the counter at that boundary. For instance,
+the printed position of `ML-103` is on line 4, while the first byte of its
+first field is on line 5.
 
 # Writing: basic
 
