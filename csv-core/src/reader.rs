@@ -1093,6 +1093,7 @@ const CLASS_SIZE: usize = 256;
 ///
 /// For the most part, this is a transition table, but various optimizations
 /// have been applied to reduce its memory footprint.
+#[derive(Clone)]
 struct Dfa {
     /// The core transition table. Each row corresponds to the transitions for
     /// each input equivalence class. (Input bytes are mapped to their
@@ -1218,6 +1219,7 @@ impl Dfa {
 }
 
 /// A map from input byte to equivalence class.
+#[derive(Clone)]
 struct DfaClasses {
     classes: [u8; CLASS_SIZE],
     next_class: usize,
@@ -1301,22 +1303,6 @@ impl fmt::Debug for DfaClasses {
             "DfaClasses {{ classes: N/A, next_class: {:?} }}",
             self.next_class
         )
-    }
-}
-
-impl Clone for Dfa {
-    fn clone(&self) -> Dfa {
-        let mut dfa = Dfa::new();
-        dfa.trans.copy_from_slice(&self.trans);
-        dfa
-    }
-}
-
-impl Clone for DfaClasses {
-    fn clone(&self) -> DfaClasses {
-        let mut x = DfaClasses::new();
-        x.classes.copy_from_slice(&self.classes);
-        x
     }
 }
 
@@ -2019,5 +2005,46 @@ mod tests {
         let (result, _, _, _) = rdr.read_record(inp, out, ends);
         assert_eq!(result, Record);
         assert_eq!(ends[0], 3);
+    }
+
+    #[test]
+    fn clone_reader() {
+        use crate::ReadRecordResult::*;
+
+        let rdr =
+            ReaderBuilder::new().delimiter(b';').comment(Some(b'#')).build();
+        let mut empty_clone = rdr.clone();
+        let out = &mut [0; 1024];
+        let ends = &mut [0; 10];
+
+        assert_read_record!(empty_clone, b(""), out, ends, 0, 0, 0, End);
+
+        let mut cloned = rdr.clone();
+        let mut inp = b("# heading\nfoo;\"bar;baz\"\nqux;quux\n");
+        assert_read_record!(cloned, inp, out, ends, 24, 10, 2, Record);
+        assert_eq!(&out[..ends[0]], b("foo"));
+        assert_eq!(&out[ends[0]..ends[1]], b("bar;baz"));
+        inp = &inp[24..];
+
+        assert_read_record!(cloned, inp, out, ends, 9, 7, 2, Record);
+        assert_eq!(&out[..ends[0]], b("qux"));
+        assert_eq!(&out[ends[0]..ends[1]], b("quux"));
+        inp = &inp[9..];
+
+        assert_read_record!(cloned, inp, out, ends, 0, 0, 0, End);
+
+        let mut cloned_field = rdr.clone();
+        let (res, nin, nout) = cloned_field.read_field(b("a;"), out);
+        assert_eq!(res, ReadFieldResult::Field { record_end: false });
+        assert_eq!(nin, 2);
+        assert_eq!(&out[..nout], b("a"));
+        assert_eq!(
+            cloned_field.read_field(b(""), out),
+            (ReadFieldResult::Field { record_end: true }, 0, 0)
+        );
+        assert_eq!(
+            cloned_field.read_field(b(""), out),
+            (ReadFieldResult::End, 0, 0)
+        );
     }
 }
