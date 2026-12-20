@@ -1308,6 +1308,12 @@ impl Clone for Dfa {
     fn clone(&self) -> Dfa {
         let mut dfa = Dfa::new();
         dfa.trans.copy_from_slice(&self.trans);
+        dfa.has_output.copy_from_slice(&self.has_output);
+        dfa.classes = self.classes.clone();
+        dfa.in_field = self.in_field;
+        dfa.in_quoted = self.in_quoted;
+        dfa.final_field = self.final_field;
+        dfa.final_record = self.final_record;
         dfa
     }
 }
@@ -1316,6 +1322,7 @@ impl Clone for DfaClasses {
     fn clone(&self) -> DfaClasses {
         let mut x = DfaClasses::new();
         x.classes.copy_from_slice(&self.classes);
+        x.next_class = self.next_class;
         x
     }
 }
@@ -2019,5 +2026,37 @@ mod tests {
         let (result, _, _, _) = rdr.read_record(inp, out, ends);
         assert_eq!(result, Record);
         assert_eq!(ends[0], 3);
+    }
+
+    #[test]
+    fn clone_reader() {
+        use crate::ReadRecordResult::*;
+
+        let rdr =
+            ReaderBuilder::new().delimiter(b';').comment(Some(b'#')).build();
+        let mut cloned = rdr.clone();
+        let out = &mut [0; 1024];
+        let ends = &mut [0; 10];
+
+        assert_read_record!(cloned, b(""), out, ends, 0, 0, 0, End);
+
+        let mut inp = b("# heading\nfoo;\"bar;baz\"\nqux;quux\n");
+        assert_read_record!(cloned, inp, out, ends, 24, 10, 2, Record);
+        assert_eq!(&out[..ends[0]], b("foo"));
+        assert_eq!(&out[ends[0]..ends[1]], b("bar;baz"));
+        inp = &inp[24..];
+
+        assert_read_record!(cloned, inp, out, ends, 9, 7, 2, Record);
+        assert_eq!(&out[..ends[0]], b("qux"));
+        assert_eq!(&out[ends[0]..ends[1]], b("quux"));
+        inp = &inp[9..];
+
+        assert_read_record!(cloned, inp, out, ends, 0, 0, 0, End);
+
+        let mut cloned_field = rdr.clone();
+        let (res, nin, nout) = cloned_field.read_field(b("a;b\n"), out);
+        assert_eq!(res, ReadFieldResult::Field { record_end: false });
+        assert_eq!(nin, 2);
+        assert_eq!(&out[..nout], b("a"));
     }
 }
