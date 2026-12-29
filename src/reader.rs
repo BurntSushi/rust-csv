@@ -2184,6 +2184,28 @@ mod tests {
         p
     }
 
+    // Regression test for #450: a panic while reading into a
+    // `StringRecord` must not leave unvalidated (invalid UTF-8) bytes in
+    // the record for a caller that catches the panic.
+    #[test]
+    fn read_string_record_panic_clears_invalid_utf8() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+
+        let data = io::Cursor::new(b"aaa\xf0\n".to_vec());
+        let mut rdr =
+            ReaderBuilder::new().has_headers(false).from_reader(data);
+        let mut pos = Position::new();
+        pos.set_record(u64::MAX);
+        rdr.seek_raw(io::SeekFrom::Start(0), pos).unwrap();
+
+        let mut rec = StringRecord::new();
+        let result =
+            catch_unwind(AssertUnwindSafe(|| rdr.read_record(&mut rec)));
+        assert!(result.is_err());
+        assert_eq!(rec.len(), 0);
+        assert_eq!(rec.as_slice(), "");
+    }
+
     #[test]
     fn read_byte_record() {
         let data = b("foo,\"b,ar\",baz\nabc,mno,xyz");
