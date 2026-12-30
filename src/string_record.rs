@@ -633,16 +633,40 @@ impl StringRecord {
         // clear the record. (It is bad for `record` to contain invalid UTF-8
         // because other accessor methods, like `get`, assume that every field
         // is valid UTF-8.)
+        //
+        // The guard below extends that protection to panics: if
+        // `read_byte_record` (or validation) panics before the record has
+        // been validated or cleared, unwinding drops the guard, which clears
+        // the record. Without it, a caller that catches the panic could
+        // observe unvalidated bytes through the unchecked UTF-8 accessors.
+        struct ClearUnlessValidated<'a> {
+            record: &'a mut ByteRecord,
+            validated: bool,
+        }
+
+        impl Drop for ClearUnlessValidated<'_> {
+            fn drop(&mut self) {
+                if !self.validated {
+                    self.record.clear();
+                }
+            }
+        }
+
         let pos = rdr.position().clone();
-        let read_res = rdr.read_byte_record(&mut self.0);
-        let utf8_res = match self.0.validate() {
+        let mut guard =
+            ClearUnlessValidated { record: &mut self.0, validated: false };
+        let read_res = rdr.read_byte_record(guard.record);
+        let utf8_res = match guard.record.validate() {
             Ok(()) => Ok(()),
             Err(err) => {
                 // If this record isn't valid UTF-8, then completely wipe it.
-                self.0.clear();
+                guard.record.clear();
                 Err(err)
             }
         };
+        // The record now either contains only valid UTF-8 or has been
+        // cleared, so it is safe to leave it as is.
+        guard.validated = true;
         match (read_res, utf8_res) {
             (Err(err), _) => Err(err),
             (Ok(_), Err(err)) => {
