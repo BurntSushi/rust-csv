@@ -662,7 +662,7 @@ impl Reader {
         let mut state = self.dfa_state;
         while nin < input.len() && nout < output.len() && nend < ends.len() {
             let (s, has_out) = self.dfa.get_output(state, input[nin]);
-            self.line += (input[nin] == b'\n') as u64;
+            self.line = self.line.saturating_add((input[nin] == b'\n') as u64);
             state = s;
             if has_out {
                 output[nout] = input[nin];
@@ -721,7 +721,7 @@ impl Reader {
         let mut state = self.dfa_state;
         while nin < input.len() && nout < output.len() {
             let b = input[nin];
-            self.line += (b == b'\n') as u64;
+            self.line = self.line.saturating_add((b == b'\n') as u64);
             let (s, has_out) = self.dfa.get_output(state, b);
             state = s;
             if has_out {
@@ -2019,5 +2019,34 @@ mod tests {
         let (result, _, _, _) = rdr.read_record(inp, out, ends);
         assert_eq!(result, Record);
         assert_eq!(ends[0], 3);
+    }
+
+    #[test]
+    fn line_overflow_read_record_saturates() {
+        use crate::ReadRecordResult::*;
+
+        let inp = b("a\nb\n");
+        let out = &mut [0; 1024];
+        let ends = &mut [0; 10];
+        let mut rdr = Reader::new();
+        rdr.set_line(u64::MAX);
+
+        let (result, _, _, _) = rdr.read_record(inp, out, ends);
+        assert_eq!(result, Record);
+        assert_eq!(rdr.line(), u64::MAX);
+    }
+
+    #[test]
+    fn line_overflow_read_field_saturates() {
+        use crate::ReadFieldResult::*;
+
+        let inp = b("a\nb\n");
+        let out = &mut [0; 1024];
+        let mut rdr = Reader::new();
+        rdr.set_line(u64::MAX);
+
+        let (result, _, _) = rdr.read_field(inp, out);
+        assert_eq!(result, Field { record_end: true });
+        assert_eq!(rdr.line(), u64::MAX);
     }
 }
