@@ -1646,7 +1646,7 @@ impl<R: io::Read> Reader<R> {
             let byte = self.state.cur_pos.byte();
             self.state
                 .cur_pos
-                .set_byte(byte + nin as u64)
+                .set_byte(byte.saturating_add(nin as u64))
                 .set_line(self.core.line());
             outlen += nout;
             endlen += nend;
@@ -1881,7 +1881,7 @@ impl ReaderState {
     #[inline(always)]
     fn add_record(&mut self, record: &ByteRecord) -> Result<()> {
         let i = self.cur_pos.record();
-        self.cur_pos.set_record(i.checked_add(1).unwrap());
+        self.cur_pos.set_record(i.saturating_add(1));
         if !self.flexible {
             match self.first_field_count {
                 None => self.first_field_count = Some(record.len() as u64),
@@ -2635,5 +2635,36 @@ mod tests {
             ReaderBuilder::new().has_headers(false).from_reader("".as_bytes());
         assert_eq!(rdr.headers().unwrap().len(), 0);
         assert_eq!(rdr.records().count(), 0);
+    }
+
+    // Regression test for #427: byte position overflow in read_byte_record_impl.
+    #[test]
+    fn read_byte_record_byte_position_overflow() {
+        let mut rdr = ReaderBuilder::new()
+            .from_reader(io::Cursor::new(b"h\nx\n".to_vec()));
+        let mut pos = Position::new();
+        pos.set_byte(u64::MAX);
+        rdr.seek_raw(io::SeekFrom::Start(0), pos).unwrap();
+
+        let mut record = ByteRecord::new();
+        assert!(rdr.read_byte_record(&mut record).unwrap());
+        assert_eq!(record.as_slice(), b"h");
+        assert_eq!(rdr.position().byte(), u64::MAX);
+    }
+
+    // Regression test for #427 comment: record position overflow in add_record.
+    #[test]
+    fn read_byte_record_record_position_overflow() {
+        let mut rdr = ReaderBuilder::new()
+            .has_headers(false)
+            .from_reader(io::Cursor::new(b"a\n".to_vec()));
+        let mut pos = Position::new();
+        pos.set_byte(0).set_line(1).set_record(u64::MAX);
+        rdr.seek_raw(io::SeekFrom::Start(0), pos).unwrap();
+
+        let mut record = ByteRecord::new();
+        assert!(rdr.read_byte_record(&mut record).unwrap());
+        assert_eq!(record.as_slice(), b"a");
+        assert_eq!(rdr.position().record(), u64::MAX);
     }
 }
